@@ -6,6 +6,10 @@ on:
   push:
     branches:
       - main
+  # the shim leans on systemd's internals, and the rock has whichever systemd is
+  # in the archive
+  schedule:
+    - cron: '0 5 * * 1'
   workflow_dispatch:
 
 concurrency:
