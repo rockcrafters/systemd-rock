@@ -51,58 +51,33 @@ checks:
       command: systemctl is-active default.target
 
 parts:
-  # systemd_core is not in the upstream release yet, hence the branch and not
-  # stage-packages
-  chisel:
-    plugin: nil
-    source: https://github.com/lczyk/chisel-releases.git
-    source-type: git
-    source-branch: chore/26.04/fix-systemd
-    source-depth: 1
-    permissions:
-      - path: tmp
-        mode: "1777"
-      - path: var/tmp
-        mode: "1777"
-      - path: root
-        mode: "700"
-    override-build: |
-      chisel cut --release ./ --arch "${CRAFT_ARCH_BUILD_FOR}" \
-        --root "${CRAFT_PART_INSTALL}" \
-        base-files_base \
-        base-files_chisel \
-        base-files_release-info \
-        base-passwd_data \
-        dbus_services \
-        systemd_core
-      cd "${CRAFT_PART_INSTALL}"
-
-      mkdir -p root var/tmp var/log tmp
-
-      # empty, not missing: a missing one makes it a first boot, on which
-      # systemd enables every unit it finds
-      : > etc/machine-id
-
+  # one part for all slices, since each part with slices gets a chisel manifest
+  # of its own, and they clash
   systemd:
-    plugin: dump
-    source: files/systemd
-    source-type: local
-    permissions:
-      - owner: 0
-        group: 0
-
-  # what lets systemd run in system mode without being pid 1
-  shim:
     plugin: nil
-    source: files/shim
+    stage-slices:
+      - base-files_base
+      - base-files_chisel
+      - base-files_release-info
+      - base-passwd_data
+      - dbus_services
+      - systemd_core
+    # empty, not missing: a missing one makes it a first boot, on which systemd
+    # enables every unit it finds
+    override-build: |
+      : > "${CRAFT_PART_INSTALL}/etc/machine-id"
+    # rockcraft copies it from the build machine, since a symlink points at it
+    stage:
+      - -etc/environment
+
+  # lets systemd run as a child of pebble
+  pebble-shim:
+    plugin: make
+    source: files/pebble-shim
     source-type: local
     build-packages:
       - gcc
       - libc6-dev
-    override-build: |
-      mkdir -p "${CRAFT_PART_INSTALL}/usr/lib/systemd"
-      gcc -shared -fPIC -O2 -Wall -Wextra -Werror pebble-shim.c \
-        -o "${CRAFT_PART_INSTALL}/usr/lib/systemd/pebble-shim.so"
 
   deb-security-manifest:
     plugin: make

@@ -22,7 +22,7 @@ docker stop -t 30 app
 
 there is no shell in it, hence the exec form of `RUN`, and no `sleep`, `cat` and the like either. a unit which calls any of those has to bring them.
 
-there is no `apt` either, so for anything with dependencies copy `services`, `checks` and the `chisel`, `systemd` and `shim` parts, with `files/`, into a rockcraft.yaml of your own and add slices to the cut. `dash_bins` and `coreutils_bins` are enough for most units.
+there is no `apt` either, so for anything with dependencies copy `services`, `checks` and the `systemd` and `pebble-shim` parts, with `files/`, into a rockcraft.yaml of your own and add to the `stage-slices` of `systemd`. `dash_bins` and `coreutils_bins` are enough for most units.
 
 ## container flags
 
@@ -51,7 +51,7 @@ on kubernetes the minimal setup needs all of:
 
 ## how it works
 
-pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so pebble preloads [`pebble-shim.c`](systemd/259-26.04/files/shim/pebble-shim.c) into it, which tells it that it is. apart from that systemd is a normal child of pebble, and nothing systemd starts gets the shim:
+pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so pebble preloads [`pebble-shim.c`](systemd/259-26.04/files/pebble-shim/pebble-shim.c) into it, which tells it that it is. apart from that systemd is a normal child of pebble, and nothing systemd starts gets the shim:
 
 ```
 pebble (pid 1)
@@ -70,8 +70,6 @@ pebble (pid 1)
 - **the container exits right away with 10** systemd has nowhere to print early errors without a tty, so run it with `-t -e SYSTEMD_LOG_TARGET=console`. a missing flag from the table is the usual reason.
 - **_"Too many open files"_ in there** each container takes about 8 inotify instances, and ubuntu allows 128 per user. raise `fs.inotify.max_user_instances` on the host.
 - **_"Supervising process ... which is not our child"_ in the journal** harmless. systemd compares the parent pid with the 1 it was told it has.
-
-`systemd_core` is not in upstream chisel-releases yet, so the slices are cut from the [`chore/26.04/fix-systemd`](https://github.com/lczyk/chisel-releases/tree/chore/26.04/fix-systemd) branch.
 
 ## developing
 
