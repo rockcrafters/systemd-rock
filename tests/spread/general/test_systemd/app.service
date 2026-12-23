@@ -1,7 +1,7 @@
 [Service]
-ExecStartPre=echo hello from the app
-ExecStart=sleep infinity
-ExecStop=touch /var/log/app-stopped
+ExecStartPre=busybox echo hello from the app
+ExecStart=busybox sleep infinity
+ExecStop=busybox touch /var/log/app-stopped
 Restart=always
 RestartSec=0
 

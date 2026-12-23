@@ -26,7 +26,9 @@ services:
   systemd:
     override: replace
     summary: systemd in system mode
-    command: /usr/local/bin/run-systemd
+    command: /usr/lib/systemd/systemd
+    environment:
+      LD_PRELOAD: /usr/lib/systemd/pebble-shim.so
     startup: enabled
     on-success: shutdown
     on-failure: shutdown
@@ -35,7 +37,9 @@ services:
   journal:
     override: replace
     summary: the journal, for pebble logs
-    command: /usr/local/bin/follow-journal
+    command: journalctl --follow --lines=all --no-hostname
+    environment:
+      LD_PRELOAD: /usr/lib/systemd/pebble-shim.so
     startup: enabled
 
 checks:
@@ -69,11 +73,8 @@ parts:
         base-files_chisel \
         base-files_release-info \
         base-passwd_data \
-        coreutils_bins \
-        dash_bins \
         dbus_services \
-        systemd_core \
-        util-linux_namespace
+        systemd_core
       cd "${CRAFT_PART_INSTALL}"
 
       mkdir -p root var/tmp var/log tmp
@@ -91,17 +92,17 @@ parts:
         group: 0
 
   # what lets systemd run in system mode without being pid 1
-  fakepid1:
+  shim:
     plugin: nil
-    source: files/fakepid1
+    source: files/shim
     source-type: local
     build-packages:
       - gcc
       - libc6-dev
     override-build: |
       mkdir -p "${CRAFT_PART_INSTALL}/usr/lib/systemd"
-      gcc -shared -fPIC -O2 -Wall -Wextra -Werror fakepid1.c \
-        -o "${CRAFT_PART_INSTALL}/usr/lib/systemd/fakepid1.so"
+      gcc -shared -fPIC -O2 -Wall -Wextra -Werror pebble-shim.c \
+        -o "${CRAFT_PART_INSTALL}/usr/lib/systemd/pebble-shim.so"
 
   deb-security-manifest:
     plugin: make

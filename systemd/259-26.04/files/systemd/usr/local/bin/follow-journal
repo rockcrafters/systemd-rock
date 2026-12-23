@@ -1,7 +1,0 @@
-#!/bin/sh
-# pebble service: the journal on stdout, for `pebble logs`
-
-# journalctl never sees a journal directory created after it started, and
-# /var/log can be an empty volume
-mkdir -p /var/log/journal
-exec journalctl --follow --lines=all --no-hostname

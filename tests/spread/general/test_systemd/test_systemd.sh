@@ -5,6 +5,13 @@
 
 source common.sh
 
+# the rock has no shell. what runs in here comes from the image on top of it
+rock=$(docker create "$SYSTEMD_IMAGE:latest")
+docker export "$rock" | tar t > files.txt
+docker rm "$rock"
+grep -qx 'usr/lib/systemd/systemd' files.txt
+if grep -E '(^|/)(ba|da|z|k)?sh$' files.txt; then exit 1; fi
+
 IMAGE=spread-test-systemd-app
 docker build --build-arg "BASE=$SYSTEMD_IMAGE:latest" -t "$IMAGE:latest" .
 
@@ -23,7 +30,7 @@ docker exec "$name" dbus-send --system --print-reply --dest=org.freedesktop.DBus
     grep -q 'boolean true'
 
 # what a unit prints reaches pebble, and so does the journal from before it
-wait_logged "$name" 'echo\[[0-9]+\]: hello from the app'
+wait_logged "$name" 'busybox\[[0-9]+\]: hello from the app'
 wait_logged "$name" 'systemd-journald\[[0-9]+\]: Journal started'
 
 # the unit came up with the boot, and comes back after a kill
@@ -41,16 +48,16 @@ done
 # REGRESSION: with pebble in the root cgroup systemd could not turn controllers
 # on, and dropped limits without a word
 docker exec "$name" systemctl set-property --runtime app.service MemoryMax=20M
-[ "$(docker exec "$name" cat /sys/fs/cgroup/system.slice/app.service/memory.max)" = 20971520 ]
+[ "$(docker exec "$name" busybox cat /sys/fs/cgroup/system.slice/app.service/memory.max)" = 20971520 ]
 
 # REGRESSION: booting raised the host's fs.nr_open. comparing it before and after
 # is no good, since a host which runs systemd has it at the max already
-sysctl=/proc/$(docker exec "$name" cat /sys/fs/cgroup/system.slice/app.service/cgroup.procs)/root/proc/sys/fs/nr_open
-docker exec "$name" test -r "$sysctl"
-docker exec "$name" test ! -w "$sysctl"
+sysctl=/proc/$(docker exec "$name" busybox cat /sys/fs/cgroup/system.slice/app.service/cgroup.procs)/root/proc/sys/fs/nr_open
+docker exec "$name" busybox test -r "$sysctl"
+if docker exec "$name" busybox dd if="$sysctl" of="$sysctl"; then exit 1; fi
 
 # the unit is stopped with the container, not killed
-docker exec "$name" test ! -e /var/log/app-stopped
+docker exec "$name" busybox test ! -e /var/log/app-stopped
 docker stop -t 30 "$name"
 [ "$(docker inspect "$name" --format '{{.State.ExitCode}}')" = 0 ]
 docker cp "$name:/var/log/app-stopped" - > /dev/null

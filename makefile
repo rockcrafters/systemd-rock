@@ -60,10 +60,6 @@ run:  ## Run the loaded rock
 	$(DOCKER) rm -f systemd-rock 2>/dev/null || true
 	$(DOCKER) run -d --name systemd-rock $(BOOT_FLAGS) $(IMAGE)
 
-.PHONY: shell
-shell:  ## Open a shell in the running rock
-	$(DOCKER) exec -it systemd-rock sh
-
 .PHONY: stop
 stop:  ## Stop and remove the running rock
 	$(DOCKER) rm -f systemd-rock

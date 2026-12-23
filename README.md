@@ -10,7 +10,7 @@ to add a unit, copy it in and enable it:
 ```
 FROM systemd:259-26.04
 COPY app.service /etc/systemd/system/
-RUN systemctl enable app.service
+RUN ["systemctl", "enable", "app.service"]
 ```
 
 ```
@@ -20,7 +20,9 @@ docker exec app journalctl -u app
 docker stop -t 30 app
 ```
 
-there is no `apt` in it, so for anything with dependencies copy `services`, `checks` and the `chisel`, `systemd` and `fakepid1` parts, with `files/`, into a rockcraft.yaml of your own and add slices to the cut. `/bin/sh` is dash, there is no bash.
+there is no shell in it, hence the exec form of `RUN`, and no `sleep`, `cat` and the like either. a unit which calls any of those has to bring them.
+
+there is no `apt` either, so for anything with dependencies copy `services`, `checks` and the `chisel`, `systemd` and `shim` parts, with `files/`, into a rockcraft.yaml of your own and add slices to the cut. `dash_bins` and `coreutils_bins` are enough for most units.
 
 ## container flags
 
@@ -49,17 +51,17 @@ on kubernetes the minimal setup needs all of:
 
 ## how it works
 
-pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so [`fakepid1.c`](systemd/259-26.04/files/fakepid1/fakepid1.c) is preloaded into systemd, and only there, to tell it that it is. apart from that systemd is a normal child of pebble:
+pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so pebble preloads [`pebble-shim.c`](systemd/259-26.04/files/shim/pebble-shim.c) into it, which tells it that it is. apart from that systemd is a normal child of pebble, and nothing systemd starts gets the shim:
 
 ```
 pebble (pid 1)
-  service systemd  -> run-systemd -> systemd 259 -> journald, dbus, your units
-  service journal  -> follow-journal -> journalctl --follow
+  service systemd  -> systemd 259 -> journald, dbus, your units
+  service journal  -> journalctl --follow
   check systemd    -> systemctl is-active default.target
 ```
 
 - systemd moves pebble out of the root cgroup, which is what lets `MemoryMax=`, `CPUQuota=` and `TasksMax=` work in units.
-- `run-systemd` turns pebble's SIGTERM into SIGRTMIN+3 for systemd, so stopping the container stops the units cleanly. they get up to 30s, but only if docker waits as long, hence the `-t 30`.
+- the shim turns pebble's SIGTERM into SIGRTMIN+3 for systemd, so stopping the container stops the units cleanly. they get up to 30s, but only if docker waits as long, hence the `-t 30`.
 - the container exits when systemd does, e.g. on `systemctl poweroff` or a crash. any failure becomes exit code 10, which is pebble's. a systemd which hangs only fails the check.
 - `docker exec <c> pebble logs journal` has the journal, up to the size of pebble's log buffer. `docker logs` only has pebble's own lines, unless the container is started with `--verbose` after the image name. the journal itself is in `/var/log/journal`, so it survives a restart of the container and is then logged again.
 
@@ -76,7 +78,6 @@ pebble (pid 1)
 ```
 make build              # rockcraft pack (needs linux and rockcraft)
 make load run           # skopeo into docker, run it
-make shell              # sh in the running rock
 make test               # needs docker, spread and ssh-keyscan, using the rock from make build
 ```
 

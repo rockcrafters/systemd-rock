@@ -1,2 +1,3 @@
 summary: units are sandboxed when the container is allowed to mount
 execute: bash -ex test_sandbox.sh
+restore: docker image rm --force spread-test-systemd-sandbox:latest || true

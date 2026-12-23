@@ -1,0 +1,6 @@
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+DynamicUser=yes
+PrivateTmp=yes
+ExecStart=busybox touch /var/tmp/private
