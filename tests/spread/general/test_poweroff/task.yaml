@@ -1,0 +1,2 @@
+summary: the container exits when systemd does
+execute: bash -ex test_poweroff.sh

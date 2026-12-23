@@ -1,0 +1,26 @@
+name: CI
+run-name: CI for ${{ github.ref }}
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yaml
+    with:
+      rock: systemd
+      version: '259-26.04'
+
+  test:
+    needs: build
+    uses: ./.github/workflows/test.yaml
+    with:
+      version: '259-26.04'

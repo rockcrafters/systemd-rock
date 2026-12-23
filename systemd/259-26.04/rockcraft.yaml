@@ -1,0 +1,111 @@
+name: systemd
+title: systemd rock
+summary: a real systemd in a pebble rock
+description: |
+  bare-base rock whose pid 1 is pebble, with a real systemd (259, from the
+  ubuntu 26.04 chisel slices) under it. it boots journald and dbus and nothing
+  else.
+
+  intended for running and testing packaged units in a container, and as the
+  starting point for rocks of software which needs systemd. add units on top
+  with a dockerfile, or copy the services and parts into another
+  rockcraft.yaml. see the readme for the container flags it needs.
+version: '259-26.04'
+
+base: bare
+build-base: ubuntu@26.04
+
+platforms:
+  amd64:
+  arm64:
+
+environment:
+  LANG: C.UTF-8
+
+services:
+  systemd:
+    override: replace
+    summary: systemd in system mode
+    command: /usr/local/bin/run-systemd
+    startup: enabled
+    on-success: shutdown
+    on-failure: shutdown
+    kill-delay: 30s
+
+  journal:
+    override: replace
+    summary: the journal, for pebble logs
+    command: /usr/local/bin/follow-journal
+    startup: enabled
+
+checks:
+  systemd:
+    override: replace
+    level: ready
+    period: 5s
+    exec:
+      command: systemctl is-active default.target
+
+parts:
+  # systemd_core is not in the upstream release yet, hence the branch and not
+  # stage-packages
+  chisel:
+    plugin: nil
+    source: https://github.com/lczyk/chisel-releases.git
+    source-type: git
+    source-branch: chore/26.04/fix-systemd
+    source-depth: 1
+    permissions:
+      - path: tmp
+        mode: "1777"
+      - path: var/tmp
+        mode: "1777"
+      - path: root
+        mode: "700"
+    override-build: |
+      chisel cut --release ./ --arch "${CRAFT_ARCH_BUILD_FOR}" \
+        --root "${CRAFT_PART_INSTALL}" \
+        base-files_base \
+        base-files_chisel \
+        base-files_release-info \
+        base-passwd_data \
+        coreutils_bins \
+        dash_bins \
+        dbus_services \
+        systemd_core \
+        util-linux_namespace
+      cd "${CRAFT_PART_INSTALL}"
+
+      mkdir -p root var/tmp var/log tmp
+
+      # empty, not missing: a missing one makes it a first boot, on which
+      # systemd enables every unit it finds
+      : > etc/machine-id
+
+  systemd:
+    plugin: dump
+    source: files/systemd
+    source-type: local
+    permissions:
+      - owner: 0
+        group: 0
+
+  # what lets systemd run in system mode without being pid 1
+  fakepid1:
+    plugin: nil
+    source: files/fakepid1
+    source-type: local
+    build-packages:
+      - gcc
+      - libc6-dev
+    override-build: |
+      mkdir -p "${CRAFT_PART_INSTALL}/usr/lib/systemd"
+      gcc -shared -fPIC -O2 -Wall -Wextra -Werror fakepid1.c \
+        -o "${CRAFT_PART_INSTALL}/usr/lib/systemd/fakepid1.so"
+
+  deb-security-manifest:
+    plugin: make
+    source: https://github.com/canonical/rocks-security-manifest
+    source-type: git
+    source-branch: main
+    override-prime: gen_manifest

@@ -1,0 +1,2 @@
+summary: the journal reaches pebble with a volume over /var/log
+execute: bash -ex test_journal.sh

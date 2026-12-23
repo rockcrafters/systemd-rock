@@ -1,0 +1,3 @@
+summary: the systemd rock works as a base for an image with units of its own
+execute: bash -ex test_systemd.sh
+restore: docker image rm --force spread-test-systemd-app:latest || true

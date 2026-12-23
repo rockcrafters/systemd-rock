@@ -1,0 +1,13 @@
+#!/bin/sh
+# pebble service: run systemd in system mode, as a child of pebble
+
+# docker mounts the cgroups read-only unless it runs with writable-cgroups=true.
+# this takes SYS_ADMIN, and without either systemd gives up
+mount -o remount,bind,rw /sys/fs/cgroup 2>/dev/null
+
+LD_PRELOAD=/usr/lib/systemd/fakepid1.so /usr/lib/systemd/systemd &
+
+# SIGTERM means re-exec to systemd, SIGRTMIN+3 means halt. the trap interrupts
+# the first wait, the second one is for systemd to finish
+trap 'kill -RTMIN+3 "$!"' TERM
+wait "$!" || wait "$!"

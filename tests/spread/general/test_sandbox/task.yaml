@@ -1,0 +1,2 @@
+summary: units are sandboxed when the container is allowed to mount
+execute: bash -ex test_sandbox.sh

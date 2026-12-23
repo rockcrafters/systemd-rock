@@ -1,0 +1,11 @@
+*.rock
+tests/spread/tmp/
+.spread-reuse.*.yaml
+
+# rockcraft --destructive-mode
+parts/
+stage/
+prime/
+overlay/
+bundles/
+images/
