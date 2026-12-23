@@ -67,6 +67,7 @@ pebble (pid 1)
 
 ## troubleshooting
 
+- **a tool says this isn't a systemd machine** `/proc/1/comm` is `pebble` here, and some tools look there, e.g. the `service_mgr` fact in ansible. tell them it's systemd, in ansible with `ansible.builtin.systemd_service` instead of `service`. tools which check for `/run/systemd/system` get it right.
 - **the container exits right away with 10** systemd has nowhere to print early errors without a tty, so run it with `-t -e SYSTEMD_LOG_TARGET=console`. a missing flag from the table is the usual reason.
 - **_"Too many open files"_ in there** each container takes about 8 inotify instances, and ubuntu allows 128 per user. raise `fs.inotify.max_user_instances` on the host.
 - **_"Supervising process ... which is not our child"_ in the journal** harmless. systemd compares the parent pid with the 1 it was told it has.
