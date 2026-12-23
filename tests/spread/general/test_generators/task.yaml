@@ -1,0 +1,3 @@
+summary: systemd runs the generators that packages bring
+execute: bash -ex test_generators.sh
+restore: docker image rm --force spread-test-systemd-generators:latest || true

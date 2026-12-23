@@ -49,6 +49,12 @@ pid_t getpid(void) {
     return pid == systemd ? 1 : pid;
 }
 
+/* what systemd forks off checks that its parent is still the pid it saw */
+pid_t getppid(void) {
+    pid_t pid = syscall(SYS_getppid);
+    return systemd && pid == systemd ? 1 : pid;
+}
+
 static void halt(int sig) {
     (void)sig;
     if (syscall(SYS_getpid) == systemd)

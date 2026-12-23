@@ -56,6 +56,13 @@ sysctl=/proc/$(docker exec "$name" busybox cat /sys/fs/cgroup/system.slice/app.s
 docker exec "$name" busybox test -r "$sysctl"
 if docker exec "$name" busybox dd if="$sysctl" of="$sysctl"; then exit 1; fi
 
+# a package upgrade re-executes systemd, which has to come back as pid 1 and
+# keep its units
+before=$(app_pid)
+docker exec "$name" systemctl daemon-reexec
+wait_ready "$name" 20 0.5
+[ "$(app_pid)" = "$before" ]
+
 # the unit is stopped with the container, not killed
 docker exec "$name" busybox test ! -e /var/log/app-stopped
 docker stop -t 30 "$name"

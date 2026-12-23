@@ -1,0 +1,10 @@
+#!/usr/local/bin/busybox sh
+set -e
+busybox mkdir -p "$1/multi-user.target.wants"
+busybox cat > "$1/generated.service" <<EOF
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=busybox true
+EOF
+busybox ln -s ../generated.service "$1/multi-user.target.wants/"
