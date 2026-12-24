@@ -8,7 +8,7 @@ bare-base [rock](https://documentation.ubuntu.com/rockcraft/) with pebble as pid
 to add a unit, copy it in and enable it:
 
 ```
-FROM systemd:259-26.04
+FROM ghcr.io/rockcrafters/systemd-rock/systemd:259-26.04
 COPY app.service /etc/systemd/system/
 RUN ["systemctl", "enable", "app.service"]
 ```
