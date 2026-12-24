@@ -38,3 +38,31 @@ jobs:
         with:
           name: ${{ inputs.rock }}_${{ inputs.version }}_${{ matrix.arch }}
           path: ${{ inputs.rock }}/${{ inputs.version }}/${{ inputs.rock }}_${{ inputs.version }}_${{ matrix.arch }}.rock
+
+  build-multiarch:
+    needs: build-per-arch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Download the rocks
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ inputs.rock }}_${{ inputs.version }}_*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Join them into a multiarch one
+        run: |
+          name=${{ inputs.rock }}_${{ inputs.version }}
+          buildah manifest create multiarch
+          for arch in amd64 arm64; do
+            buildah manifest add --arch "$arch" multiarch "oci-archive:artifacts/${name}_$arch.rock"
+          done
+          buildah manifest push --format oci --all multiarch "oci-archive:$name.rock"
+
+      - name: Save the multiarch rock as artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.rock }}_${{ inputs.version }}
+          path: ${{ inputs.rock }}_${{ inputs.version }}.rock

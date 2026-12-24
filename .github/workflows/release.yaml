@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'r[0-9]*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yaml
+    with:
+      rock: systemd
+      version: '259-26.04'
+
+  test:
+    needs: build
+    uses: ./.github/workflows/test.yaml
+    with:
+      version: '259-26.04'
+
+  publish-ghcr:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ROCK: systemd
+      VERSION: '259-26.04'
+
+    steps:
+      # the exact name, since the per-arch rocks have it as a prefix
+      - name: Download the multiarch rock
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.ROCK }}_${{ env.VERSION }}
+          path: artifacts
+
+      - name: Publish to ghcr
+        run: |
+          skopeo copy \
+            --dest-creds "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}" \
+            --multi-arch=all \
+            "oci-archive:artifacts/${ROCK}_$VERSION.rock" \
+            "docker://ghcr.io/${{ github.repository }}/$ROCK:$VERSION"
