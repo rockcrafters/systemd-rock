@@ -1,5 +1,12 @@
 /* preloaded into what pebble starts, so that systemd runs as a child of pebble
- * without a shell script around it. does nothing in any other program */
+ * without a shell script around it. what it does depends on the program:
+ *
+ *   systemd            takes itself for pid 1, stops on SIGTERM, and boots
+ *                      without the right to mount
+ *   systemd-shutdown   only exits, with the code systemd gave it
+ *   journalctl         has a journal directory to watch
+ *   anything else      is left alone
+ */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <ftw.h>
@@ -15,46 +22,71 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+/* the real pid of systemd. also set in what it forks, up to their exec, and 0
+ * in any other program */
 static pid_t systemd;
-static bool booting = true;
 
-__attribute__((constructor)) static void init(int argc, char **argv) {
-    const char *name = program_invocation_short_name;
+/* systemd replaced itself, e.g. after an upgrade, and this is not a boot */
+static bool reexec;
 
-    if (!strcmp(name, "systemd")) {
-        systemd = syscall(SYS_getpid);
-        /* orphans go to pid 1, and systemd has to see its daemons exit */
-        prctl(PR_SET_CHILD_SUBREAPER, 1);
-        /* docker mounts the cgroups read-only unless it runs with
-         * writable-cgroups=true. this takes SYS_ADMIN, and without either
-         * systemd gives up */
-        mount(NULL, "/sys/fs/cgroup", NULL,
-              MS_REMOUNT | MS_BIND | MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL);
-        /* a re-exec, which has to find /run as it left it */
-        for (int i = 1; i < argc; i++)
-            if (!strncmp(argv[i], "--deserialize", 13))
-                booting = false;
-    }
-
-    /* what systemd becomes once every unit has stopped. it kills and unmounts
-     * all that is left, which is up to the container runtime */
-    if (!strcmp(name, "systemd-shutdown")) {
-        for (int i = 1; i < argc; i++)
-            if (!strncmp(argv[i], "--exit-code=", 12))
-                _exit(atoi(argv[i] + 12));
-        _exit(0);
-    }
-
-    /* journalctl never sees a journal directory created after it started, and
-     * /var/log can be an empty volume */
-    if (!strcmp(name, "journalctl"))
-        mkdir("/var/log/journal", 0755);
+static bool in_systemd(void) {
+    return syscall(SYS_getpid) == systemd;
 }
+
+/* what follows PREFIX in the argument which starts with it */
+static const char *argument(char **argv, const char *prefix) {
+    for (; *argv; argv++)
+        if (!strncmp(*argv, prefix, strlen(prefix)))
+            return *argv + strlen(prefix);
+    return NULL;
+}
+
+/* -- what happens before main() -- */
+
+static void start_systemd(char **argv) {
+    systemd = syscall(SYS_getpid);
+    reexec = argument(argv, "--deserialize");
+
+    /* orphans go to pid 1, and systemd has to see its daemons exit */
+    prctl(PR_SET_CHILD_SUBREAPER, 1);
+
+    /* docker mounts the cgroups read-only unless it runs with
+     * writable-cgroups=true. this takes SYS_ADMIN, and without either systemd
+     * gives up */
+    mount(NULL, "/sys/fs/cgroup", NULL,
+          MS_REMOUNT | MS_BIND | MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL);
+}
+
+/* what systemd becomes once every unit has stopped. it kills and unmounts all
+ * that is left, which is up to the container runtime */
+static void start_shutdown(char **argv) {
+    const char *code = argument(argv, "--exit-code=");
+    _exit(code ? atoi(code) : 0);
+}
+
+/* it never sees a journal directory created after it started, and /var/log can
+ * be an empty volume */
+static void start_journalctl(void) {
+    mkdir("/var/log/journal", 0755);
+}
+
+__attribute__((constructor)) static void start(int argc, char **argv) {
+    const char *name = program_invocation_short_name;
+    (void)argc;
+
+    if (!strcmp(name, "systemd"))
+        start_systemd(argv);
+    else if (!strcmp(name, "systemd-shutdown"))
+        start_shutdown(argv);
+    else if (!strcmp(name, "journalctl"))
+        start_journalctl();
+}
+
+/* -- libc functions which systemd gets from here -- */
 
 /* systemd runs in system mode only as pid 1, which is pebble here */
 pid_t getpid(void) {
-    pid_t pid = syscall(SYS_getpid);
-    return pid == systemd ? 1 : pid;
+    return in_systemd() ? 1 : syscall(SYS_getpid);
 }
 
 /* what systemd forks off checks that its parent is still the pid it saw */
@@ -63,9 +95,15 @@ pid_t getppid(void) {
     return systemd && pid == systemd ? 1 : pid;
 }
 
-static int clear(const char *path, const struct stat *st, int type, struct FTW *ftw) {
+/* systemd mounts on /proc/self/fd/N, which links to the real target */
+static bool is_run(const char *target) {
+    char path[8] = "";
+    return readlink(target, path, sizeof(path) - 1) > 0 && !strcmp(path, "/run");
+}
+
+static int remove_below(const char *path, const struct stat *st, int type, struct FTW *ftw) {
     (void)st, (void)type;
-    if (ftw->level)
+    if (ftw->level > 0)
         remove(path);
     return 0;
 }
@@ -75,26 +113,20 @@ static int clear(const char *path, const struct stat *st, int type, struct FTW *
  * is gone */
 int mount(const char *source, const char *target, const char *type, unsigned long flags,
           const void *data) {
-    char path[8] = "";
-    int r = syscall(SYS_mount, source, target, type, flags, data), err = errno;
+    bool optional = in_systemd() && type && !strcmp(type, "tmpfs") && is_run(target);
+    int r = syscall(SYS_mount, source, target, type, flags, data);
 
     /* seccomp refuses with the first, apparmor with the second */
-    if (r == 0 || (err != EPERM && err != EACCES) || syscall(SYS_getpid) != systemd)
+    if (r == 0 || !optional || (errno != EPERM && errno != EACCES))
         return r;
-    /* systemd mounts on /proc/self/fd/N */
-    if (!type || strcmp(type, "tmpfs") || readlink(target, path, sizeof(path) - 1) != 4 ||
-        strcmp(path, "/run")) {
-        errno = err;
-        return r;
-    }
-    if (booting)
-        nftw("/run", clear, 16, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
+    if (!reexec)
+        nftw("/run", remove_below, 16, FTW_DEPTH | FTW_PHYS | FTW_MOUNT);
     return 0;
 }
 
 static void halt(int sig) {
     (void)sig;
-    if (syscall(SYS_getpid) == systemd)
+    if (in_systemd())
         kill(systemd, SIGRTMIN + 3);
 }
 
@@ -103,7 +135,7 @@ static void halt(int sig) {
 int signalfd(int fd, const sigset_t *mask, int flags) {
     sigset_t rest = *mask;
 
-    if (syscall(SYS_getpid) == systemd && sigismember(mask, SIGTERM)) {
+    if (in_systemd() && sigismember(mask, SIGTERM)) {
         sigset_t term;
         sigemptyset(&term);
         sigaddset(&term, SIGTERM);
