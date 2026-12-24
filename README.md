@@ -45,12 +45,12 @@ kubernetes | see below | `SYS_ADMIN` in `capabilities.add` and an `Unconfined` `
 with a rootful runtime or kubernetes, treat a container with `SYS_ADMIN` and no apparmor as root on the host. inside a user namespace the capability only counts for what belongs to the container, and root in there is an ordinary user on the host. the rootless runtimes always make one, which is why sandboxing is safe there. with the others it takes more:
 
 - **podman** add `--userns=auto:size=65536` to the flags for sandboxing. the host needs a `containers` range in `/etc/subuid` and `/etc/subgid`, and the default size of 1024 has no room for `User=` and `DynamicUser=`
-- **nerdctl** `nerdctl --userns-remap <user> run`, with `writable-cgroups=true` next to the flags for sandboxing
+- **nerdctl** `nerdctl --userns-remap <user> run`, with `writable-cgroups=true` alongside the flags for sandboxing
 - **docker** only for all containers at once, with `userns-remap` in `daemon.json`. the cgroups are writable then, so the minimal setup takes no flags, and `writable-cgroups=true` is refused
 - **kubernetes** `hostUsers: false`, together with the runtime class from below
 - **[sysbox](https://github.com/nestybox/sysbox)** `--runtime=sysbox-runc` and no other flag, sandboxing included, once journald has `ReadKMsg=no`
 
-plain rootful docker has no user namespace per container, so there it is sandboxing or a container which is kept away from the host, not both.
+plain rootful docker has no user namespace per container, so there it is sandboxing or a container isolated from the host, not both.
 
 nerdctl has a `--systemd=always` like podman's, but it stops the container with SIGRTMIN+3 whatever `--stop-signal` says, which pebble ignores.
 
@@ -61,7 +61,7 @@ on kubernetes the minimal setup needs both of:
 
 ## how it works
 
-pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so pebble preloads [`pebble-shim.c`](systemd/259-26.04/files/pebble-shim/pebble-shim.c) into it, which tells it that it is. apart from that systemd is a normal child of pebble, and nothing systemd starts gets the shim:
+pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so pebble preloads [`pebble-shim.c`](systemd/259-26.04/files/pebble-shim/pebble-shim.c) into systemd so it sees itself as pid 1. apart from that systemd is a normal child of pebble, and units systemd starts don't get the shim:
 
 ```
 pebble (pid 1)
@@ -73,14 +73,14 @@ pebble (pid 1)
 - systemd moves pebble out of the root cgroup, which is what lets `MemoryMax=`, `CPUQuota=` and `TasksMax=` work in units.
 - systemd wants a tmpfs on `/run`, and mounts one when it has `SYS_ADMIN`. when it can't, the shim lets it use the directory in the image, and empties that on every boot. this puts `/run` on disk, so pass `--tmpfs /run` to keep it in memory.
 - the shim turns pebble's SIGTERM into SIGRTMIN+3 for systemd, so stopping the container stops the units cleanly. they get up to 30s, but only if docker waits as long, hence the `-t 30`.
-- the container exits when systemd does, e.g. on `systemctl poweroff` or a crash. any failure becomes exit code 10, which is pebble's. a systemd which hangs only fails the check.
-- `docker exec <c> pebble logs journal` has the journal, up to the size of pebble's log buffer. `docker logs` only has pebble's own lines, unless the container is started with `--verbose` after the image name. the journal itself is in `/var/log/journal`, so it survives a restart of the container and is then logged again.
+- the container exits when systemd does, e.g. on `systemctl poweroff` or a crash. any failure becomes exit code 10, pebble's exit code for a failed service. a systemd which hangs only fails the check.
+- `docker exec <c> pebble logs journal` has the journal, up to the size of pebble's log buffer. `docker logs` only has pebble's own lines, unless the container is started with `--verbose` after the image name. the journal itself is in `/var/log/journal`, so it survives a container restart and is replayed into pebble logs on boot.
 
 ## troubleshooting
 
 - **a tool says this isn't a systemd machine** `/proc/1/comm` is `pebble` here, and some tools look there, e.g. the `service_mgr` fact in ansible. tell them it's systemd, in ansible with `ansible.builtin.systemd_service` instead of `service`. tools which check for `/run/systemd/system` get it right.
 - **the container exits right away with 10** systemd has nowhere to print early errors without a tty, so run it with `-t -e SYSTEMD_LOG_TARGET=console`. a missing flag from the table is the usual reason.
-- **_"Too many open files"_ in there** each container takes about 8 inotify instances, and ubuntu allows 128 per user. raise `fs.inotify.max_user_instances` on the host.
+- **_"Too many open files"_ at boot** each container takes about 8 inotify instances, and ubuntu allows 128 per user. raise `fs.inotify.max_user_instances` on the host.
 - **_"Supervising process ... which is not our child"_ in the journal** harmless. systemd compares the parent pid with the 1 it was told it has.
 
 ## developing
