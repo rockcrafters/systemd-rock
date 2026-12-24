@@ -3,7 +3,7 @@
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-E95420?logo=ubuntu&logoColor=white)](https://ubuntu.com/)
 [![rocks](https://img.shields.io/badge/%F0%9F%AA%A8-rocks-E95420)](https://documentation.ubuntu.com/rockcraft/)
 
-bare-base [rock](https://documentation.ubuntu.com/rockcraft/) with pebble as pid 1 and a real systemd (259, ubuntu 26.04 chisel slices) under it. journald, dbus and whatever units you add. it is for running or testing packaged units in a container, and a starting point for rocks of software which needs systemd. if your app is happy under pebble alone, use pebble.
+bare-base [rock](https://documentation.ubuntu.com/rockcraft/) with pebble as pid 1 and a real systemd under it. it has journald and dbus. it can be used for running or testing packaged units in a container. if your app is happy under pebble alone, use pebble.
 
 to add a unit, copy it in and enable it:
 
@@ -20,18 +20,16 @@ docker exec app journalctl -u app
 docker stop -t 30 app
 ```
 
-there is no shell in it, hence the exec form of `RUN`, and no `sleep`, `cat` and the like either. a unit which calls any of those has to bring them.
+## runtime flags
 
-there is no `apt` either, so for anything with dependencies copy `services`, `checks` and the `systemd` and `pebble-shim` parts, with `files/`, into a rockcraft.yaml of your own and add to the `stage-slices` of `systemd`. `dash_bins` and `coreutils_bins` are enough for most units.
+systemd needs writable cgroups to manage units, so the container needs extra flags to run.
 
-## container flags
-
-the minimal flags keep the default capabilities, and the apparmor and seccomp profiles. what they don't allow is mounting, which systemd needs to sandbox units:
+the minimal setup gives it writable cgroups while keeping the default capabilities, apparmor and seccomp profiles. without mount permissions, unit sandboxing does not work:
 
 - `PrivateTmp=`, `ProtectSystem=` and the like are **silently ignored**
 - units with `DynamicUser=` or `BindPaths=` and the like fail to start
 
-adding `SYS_ADMIN` makes all of those work, with the same image.
+adding `SYS_ADMIN` lets systemd mount what it needs, so unit sandboxing works with the same image.
 
 runtime | minimal | with unit sandboxing
 ---|---|---
@@ -42,22 +40,24 @@ podman | `--systemd=always --stop-signal=SIGTERM` | `--cap-add SYS_ADMIN --secur
 rootless podman | `--systemd=always --stop-signal=SIGTERM` | `--cap-add SYS_ADMIN`
 kubernetes | see below | `SYS_ADMIN` in `capabilities.add` and an `Unconfined` `appArmorProfile`
 
-with a rootful runtime or kubernetes, treat a container with `SYS_ADMIN` and no apparmor as root on the host. inside a user namespace the capability only counts for what belongs to the container, and root in there is an ordinary user on the host. the rootless runtimes always make one, which is why sandboxing is safe there. with the others it takes more:
+### isolating `SYS_ADMIN` with user namespaces
 
-- **podman** add `--userns=auto:size=65536` to the flags for sandboxing. the host needs a `containers` range in `/etc/subuid` and `/etc/subgid`, and the default size of 1024 has no room for `User=` and `DynamicUser=`
-- **nerdctl** `nerdctl --userns-remap <user> run`, with `writable-cgroups=true` alongside the flags for sandboxing
-- **docker** only for all containers at once, with `userns-remap` in `daemon.json`. the cgroups are writable then, so the minimal setup takes no flags, and `writable-cgroups=true` is refused
-- **kubernetes** `hostUsers: false`, together with the runtime class from below
-- **[sysbox](https://github.com/nestybox/sysbox)** `--runtime=sysbox-runc` and no other flag, sandboxing included, once journald has `ReadKMsg=no`
+on a rootful runtime or kubernetes, `SYS_ADMIN` without apparmor is effectively root on the host. running in a user namespace avoids this, since container root maps to an unprivileged host user and `SYS_ADMIN` only applies inside the container.
 
-plain rootful docker has no user namespace per container, so there it is sandboxing or a container isolated from the host, not both.
+rootless runtimes use a user namespace by default, so unit sandboxing is safe there out of the box. on rootful runtimes and kubernetes, enable user namespaces if you want unit sandboxing without exposing the host:
 
-nerdctl has a `--systemd=always` like podman's, but it stops the container with SIGRTMIN+3 whatever `--stop-signal` says, which pebble ignores.
+- **podman** add `--userns=auto:size=65536` to the sandboxing flags. the host needs a `containers` range in `/etc/subuid` and `/etc/subgid` (the default size of 1024 has no room for `User=` and `DynamicUser=`)
+- **nerdctl** `nerdctl --userns-remap <user> run`, adding `writable-cgroups=true` alongside the sandboxing flags
+- **docker** only daemon-wide via `userns-remap` in `daemon.json` -- there is no per-container user namespace, so on plain rootful docker you have to pick either unit sandboxing or host isolation. with `userns-remap` on, cgroups are already writable, so the minimal setup takes no flags and `writable-cgroups=true` is refused
+- **kubernetes** `hostUsers: false`, together with the runtime class below
+- **[sysbox](https://github.com/nestybox/sysbox)** `--runtime=sysbox-runc` with no other flags (sandboxing included), once journald has `ReadKMsg=no`
 
-on kubernetes the minimal setup needs both of:
+### runtime notes
 
-- a runtime class whose containerd (2.1+) runtime has `cgroup_writable = true`, which is up to whoever runs the nodes
-- `seccompProfile: {type: RuntimeDefault}`. pods have no seccomp profile by default, and with apparmor on the node systemd then hangs at boot
+- **nerdctl** `--systemd=always` is not used here, since nerdctl stops the container with `SIGRTMIN+3` regardless of `--stop-signal`, which pebble ignores
+- **kubernetes minimal setup** needs both:
+  - a runtime class whose containerd (2.1+) runtime has `cgroup_writable = true` (set by whoever runs the nodes)
+  - `seccompProfile: {type: RuntimeDefault}` -- pods have no seccomp profile by default, and with apparmor on the node systemd hangs at boot without one
 
 ## how it works
 
@@ -93,4 +93,4 @@ make test               # needs docker, spread and ssh-keyscan, using the rock f
 
 ## license
 
-systemd is LGPL-2.1-or-later (with GPL-2.0-or-later parts). per-package copyright files are under `/usr/share/doc/<pkg>/copyright` in the image. rockcraft's `license` key takes a single spdx id, so it is left unset.
+systemd is LGPL-2.1-or-later (with GPL-2.0-or-later parts). per-package copyright files are under `/usr/share/doc/<pkg>/copyright` in the image.
