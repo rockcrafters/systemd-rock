@@ -93,4 +93,4 @@ make test               # needs docker, spread and ssh-keyscan, using the rock f
 
 ## license
 
-systemd is LGPL-2.1-or-later (with GPL-2.0-or-later parts). per-package copyright files are under `/usr/share/doc/<pkg>/copyright` in the image.
+the code in this repo is [Apache-2.0](LICENSE). what is in the image keeps its own licence. systemd is LGPL-2.1-or-later (with GPL-2.0-or-later parts), and pebble is GPL-3.0. per-package copyright files are under `/usr/share/doc/<pkg>/copyright` in the image.
