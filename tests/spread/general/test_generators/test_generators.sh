@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# REGRESSION: the helper which runs generators took its parent for dead, since
+# REGRESSION: the helper which runs generators thought its parent had died, since
 # systemd had told it that it is pid 1. any package with an environment
 # generator stopped the container from booting
 

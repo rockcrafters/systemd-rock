@@ -1,4 +1,3 @@
-# Set bash options
 set -eux
 
 # enough to boot systemd, and what unit sandboxing takes. see the readme

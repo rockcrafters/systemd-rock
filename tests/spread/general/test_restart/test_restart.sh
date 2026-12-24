@@ -21,7 +21,7 @@ function boot_and_leave() {
     docker exec "$name" busybox test ! -e /run/left
     [ "$(left LoadState)" = not-found ]
 
-    # a unit as systemd-run leaves it behind
+    # a transient unit like systemd-run creates
     docker exec "$name" busybox mkdir -p /run/systemd/transient /run/left/over
     docker exec "$name" busybox sh -c \
         'printf "[Service]\nExecStart=busybox sleep infinity\n" > /run/systemd/transient/left.service'
