@@ -14,7 +14,7 @@ RUN ["systemctl", "enable", "app.service"]
 ```
 
 ```
-docker run -d --name app --security-opt writable-cgroups=true --tmpfs /run <your-image>
+docker run -d --name app --security-opt writable-cgroups=true <your-image>
 docker exec app systemctl status app
 docker exec app journalctl -u app
 docker stop -t 30 app
@@ -35,18 +35,28 @@ adding `SYS_ADMIN` makes all of those work, with the same image.
 
 runtime | minimal | with unit sandboxing
 ---|---|---
-docker 28+ | `--security-opt writable-cgroups=true --tmpfs /run` | `--cap-add SYS_ADMIN --security-opt apparmor=unconfined`
+docker 28+ | `--security-opt writable-cgroups=true` | `--cap-add SYS_ADMIN --security-opt apparmor=unconfined`
 rootless docker | n/a, it has no writable cgroups | `--cap-add SYS_ADMIN`
+nerdctl 2.2+, rootless too | `--security-opt writable-cgroups=true` | `--cap-add SYS_ADMIN --security-opt apparmor=unconfined`
 podman | `--systemd=always --stop-signal=SIGTERM` | `--cap-add SYS_ADMIN --security-opt apparmor=unconfined`
 rootless podman | `--systemd=always --stop-signal=SIGTERM` | `--cap-add SYS_ADMIN`
 kubernetes | see below | `SYS_ADMIN` in `capabilities.add` and an `Unconfined` `appArmorProfile`
 
-with rootful docker, podman or kubernetes, treat a container with `SYS_ADMIN` and no apparmor as root on the host. rootless, the capability only counts inside the user namespace, which makes it the best way to get sandboxing.
+with a rootful runtime or kubernetes, treat a container with `SYS_ADMIN` and no apparmor as root on the host. inside a user namespace the capability only counts for what belongs to the container, and root in there is an ordinary user on the host. the rootless runtimes always make one, which is why sandboxing is safe there. with the others it takes more:
 
-on kubernetes the minimal setup needs all of:
+- **podman** add `--userns=auto:size=65536` to the flags for sandboxing. the host needs a `containers` range in `/etc/subuid` and `/etc/subgid`, and the default size of 1024 has no room for `User=` and `DynamicUser=`
+- **nerdctl** `nerdctl --userns-remap <user> run`, with `writable-cgroups=true` next to the flags for sandboxing
+- **docker** only for all containers at once, with `userns-remap` in `daemon.json`. the cgroups are writable then, so the minimal setup takes no flags, and `writable-cgroups=true` is refused
+- **kubernetes** `hostUsers: false`, together with the runtime class from below
+- **[sysbox](https://github.com/nestybox/sysbox)** `--runtime=sysbox-runc` and no other flag, sandboxing included, once journald has `ReadKMsg=no`
+
+plain rootful docker has no user namespace per container, so there it is sandboxing or a container which is kept away from the host, not both.
+
+nerdctl has a `--systemd=always` like podman's, but it stops the container with SIGRTMIN+3 whatever `--stop-signal` says, which pebble ignores.
+
+on kubernetes the minimal setup needs both of:
 
 - a runtime class whose containerd (2.1+) runtime has `cgroup_writable = true`, which is up to whoever runs the nodes
-- an `emptyDir` with `medium: Memory` on `/run`
 - `seccompProfile: {type: RuntimeDefault}`. pods have no seccomp profile by default, and with apparmor on the node systemd then hangs at boot
 
 ## how it works
@@ -61,6 +71,7 @@ pebble (pid 1)
 ```
 
 - systemd moves pebble out of the root cgroup, which is what lets `MemoryMax=`, `CPUQuota=` and `TasksMax=` work in units.
+- systemd wants a tmpfs on `/run`, and mounts one when it has `SYS_ADMIN`. when it can't, the shim lets it use the directory in the image, and empties that on every boot. this puts `/run` on disk, so pass `--tmpfs /run` to keep it in memory.
 - the shim turns pebble's SIGTERM into SIGRTMIN+3 for systemd, so stopping the container stops the units cleanly. they get up to 30s, but only if docker waits as long, hence the `-t 30`.
 - the container exits when systemd does, e.g. on `systemctl poweroff` or a crash. any failure becomes exit code 10, which is pebble's. a systemd which hangs only fails the check.
 - `docker exec <c> pebble logs journal` has the journal, up to the size of pebble's log buffer. `docker logs` only has pebble's own lines, unless the container is started with `--verbose` after the image name. the journal itself is in `/var/log/journal`, so it survives a restart of the container and is then logged again.
