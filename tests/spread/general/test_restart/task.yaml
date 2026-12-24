@@ -1,0 +1,3 @@
+summary: a restarted container boots like a new one
+execute: bash -ex test_restart.sh
+restore: docker image rm --force spread-test-systemd-restart:latest || true

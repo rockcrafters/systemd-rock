@@ -2,7 +2,7 @@
 set -eux
 
 # enough to boot systemd, and what unit sandboxing takes. see the readme
-BOOT_FLAGS=(--security-opt writable-cgroups=true --tmpfs /run)
+BOOT_FLAGS=(--security-opt writable-cgroups=true)
 SANDBOX_FLAGS=(--cap-add SYS_ADMIN --security-opt apparmor=unconfined)
 
 function launch_rock() {

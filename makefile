@@ -29,7 +29,7 @@ ROCK := $(ROCK_DIR)/systemd_$(VERSION)_$(NATIVE_ARCH).rock
 SRCS := $(shell find $(ROCK_DIR)/files -type f) $(ROCK_DIR)/rockcraft.yaml
 
 # the runtime contract, see the readme
-BOOT_FLAGS := --security-opt writable-cgroups=true --tmpfs /run
+BOOT_FLAGS := --security-opt writable-cgroups=true
 
 ##@ build
 
