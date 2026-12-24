@@ -1,9 +1,9 @@
-/* runs itself with the shim preloaded, once per case and under the name of the
- * program the case is about.
+/* re-execs itself once per case with the shim preloaded and argv[0] set to the
+ * simulated program name.
  *
- * the shim calls the syscall(), nftw() and mkdir() from here, since symbols of
- * the program come before those of libc. so no case needs root, and none
- * touches the machine it runs on */
+ * because ELF lookup checks the main executable (-rdynamic) before libc, the
+ * shim calls the syscall(), nftw() and mkdir() mocks below instead of touching
+ * the host or needing root */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -30,13 +30,13 @@
         }                                                                        \
     } while (0)
 
-/* -- stand-ins, and what the shim did with them -- */
+/* -- mocks and recorded calls -- */
 
 static int mount_errno = EPERM; /* 0 lets every mount succeed */
-static char mounted[64];        /* the last target */
+static char last_mount_target[64];
 static unsigned long mount_flags;
-static char made[64]; /* the last mkdir */
-static char run[] = "run-XXXXXX";
+static char last_mkdir_path[64];
+static char fake_run_dir[] = "run-XXXXXX";
 static int wipe_flags; /* 0 until /run gets emptied */
 
 long syscall(long nr, ...) {
@@ -48,9 +48,9 @@ long syscall(long nr, ...) {
     va_end(ap);
 
     if (nr == SYS_mount) {
-        snprintf(mounted, sizeof(mounted), "%s", (char *)a[1]);
+        snprintf(last_mount_target, sizeof(last_mount_target), "%s", (char *)a[1]);
         mount_flags = a[3];
-        /* a success leaves errno as it was, which can be anything */
+        /* poison errno on success so the shim must check the return value */
         errno = mount_errno ? mount_errno : EPERM;
         return mount_errno ? -1 : 0;
     }
@@ -60,7 +60,7 @@ long syscall(long nr, ...) {
 
 int mkdir(const char *path, mode_t mode) {
     (void)mode;
-    snprintf(made, sizeof(made), "%s", path);
+    snprintf(last_mkdir_path, sizeof(last_mkdir_path), "%s", path);
     return 0;
 }
 
@@ -68,14 +68,13 @@ int nftw(const char *path, __nftw_func_t fn, int fds, int flags) {
     int (*real)(const char *, __nftw_func_t, int, int) = dlsym(RTLD_NEXT, "nftw");
     check(!strcmp(path, "/run"));
     wipe_flags = flags;
-    return real(run, fn, fds, flags);
+    return real(fake_run_dir, fn, fds, flags);
 }
 
 /* -- helpers -- */
 
 static pid_t real_pid(void) { return syscall(SYS_getpid); }
 
-/* the way systemd does it */
 static int mount_on(const char *dir, const char *type) {
     char target[32];
     int fd = open(dir, O_PATH | O_DIRECTORY);
@@ -93,7 +92,6 @@ static void refused(const char *dir, const char *type, int err) {
     check(mount_on(dir, type) == -1 && errno == err && !wipe_flags);
 }
 
-/* the exit code of FN in a fork */
 static int forked(void (*fn)(void)) {
     int status;
     pid_t pid = fork();
@@ -105,7 +103,6 @@ static int forked(void (*fn)(void)) {
     return WEXITSTATUS(status);
 }
 
-/* a signalfd for what systemd listens to */
 static int watch_signals(void) {
     sigset_t mask;
     sigemptyset(&mask);
@@ -118,7 +115,6 @@ static int watch_signals(void) {
     return fd;
 }
 
-/* what comes out of it when sent SIG */
 static int received(int sig) {
     struct signalfd_siginfo info;
     int fd = watch_signals();
@@ -148,9 +144,8 @@ static void gets_the_orphans(void) {
     check(!prctl(PR_GET_CHILD_SUBREAPER, &on) && on);
 }
 
-/* without MS_BIND this would change the cgroup mount of the host */
 static void remounts_the_cgroups(void) {
-    check(!strcmp(mounted, "/sys/fs/cgroup"));
+    check(!strcmp(last_mount_target, "/sys/fs/cgroup"));
     check((mount_flags & (MS_REMOUNT | MS_BIND)) == (MS_REMOUNT | MS_BIND));
     check(!(mount_flags & MS_RDONLY));
 }
@@ -161,7 +156,6 @@ static void other_signals_stay(void) { check(received(SIGHUP) == SIGHUP); }
 
 static void get_sigterm(void) { check(!kill(real_pid(), SIGTERM)); }
 
-/* a fork has the handler too, until it execs */
 static void sigterm_in_child_does_not_halt(void) {
     struct signalfd_siginfo info;
     int fd = watch_signals();
@@ -184,8 +178,8 @@ static void empties_run(void) {
     char outside[] = "outside-XXXXXX", link[32];
     int dir, kept;
 
-    check(mkdtemp(run) && mkdtemp(outside));
-    check((dir = open(run, O_DIRECTORY)) >= 0 && (kept = open(outside, O_DIRECTORY)) >= 0);
+    check(mkdtemp(fake_run_dir) && mkdtemp(outside));
+    check((dir = open(fake_run_dir, O_DIRECTORY)) >= 0 && (kept = open(outside, O_DIRECTORY)) >= 0);
     snprintf(link, sizeof(link), "../%s", outside);
     check(!mknodat(kept, "file", S_IFREG | 0600, 0));
     check(!symlinkat(link, dir, "link"));
@@ -194,10 +188,9 @@ static void empties_run(void) {
     check(!mknodat(dir, "dir/file", S_IFREG | 0600, 0));
 
     check(mount_on("/run", "tmpfs") == 0);
-    /* a volume below /run is not ours to empty */
     check(wipe_flags & FTW_MOUNT);
-    /* only works on a directory which is still there, and empty */
-    check(!rmdir(run));
+    /* rmdir succeeds iff /run itself stayed intact and is now empty */
+    check(!rmdir(fake_run_dir));
     check(!unlinkat(kept, "file", 0) && !rmdir(outside));
 }
 
@@ -227,11 +220,11 @@ static void other_mounts_fail(void) {
 
 static void not_reached(void) { check(!"systemd-shutdown got to main()"); }
 
-static void makes_the_directory(void) { check(!strcmp(made, "/var/log/journal")); }
+static void makes_the_directory(void) { check(!strcmp(last_mkdir_path, "/var/log/journal")); }
 
 static void is_left_alone(void) {
     int on = 0;
-    check(!*made && !*mounted);
+    check(!*last_mkdir_path && !*last_mount_target);
     check(!prctl(PR_GET_CHILD_SUBREAPER, &on) && !on);
     check(getpid() == real_pid() && getppid() == syscall(SYS_getppid));
     refused("/run", "tmpfs", EPERM);
@@ -257,9 +250,12 @@ static const struct {
     CASE("systemd", "--deserialize=27", reexec_keeps_run, 0),
     CASE("systemd", "--system", run_gets_its_tmpfs, 0),
     CASE("systemd", "--system", other_mounts_fail, 0),
+
     CASE("systemd-shutdown", "--exit-code=7", not_reached, 7),
     CASE("systemd-shutdown", "--log-level=6", not_reached, 0),
+
     CASE("journalctl", "--follow", makes_the_directory, 0),
+
     CASE("systemctl", "status", is_left_alone, 0),
     CASE("systemd-executor", "--deserialize=27", is_left_alone, 0),
 };
@@ -269,7 +265,7 @@ int main(void) {
     int failed = 0;
 
     if (nr) {
-        /* or the shim would empty the real /run */
+        /* guard against missing -rdynamic, or the shim would wipe the real /run */
         check(dlsym(RTLD_DEFAULT, "nftw") == (void *)nftw);
         cases[atoi(nr)].fn();
         return 0;

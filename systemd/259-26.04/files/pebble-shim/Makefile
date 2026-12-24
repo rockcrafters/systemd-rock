@@ -1,14 +1,14 @@
 CFLAGS ?= -O2 -Wall -Wextra -Werror
 LIB := $(DESTDIR)/usr/lib/systemd
 
-# the make plugin runs this before install, so a failing test fails the pack
+# rockcraft's make plugin builds this before install, so a failing test stops the pack
 .PHONY: all
 all: pebble-shim.so test
 
 pebble-shim.so: pebble-shim.c
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -fPIC -o $@ $<
 
-# -rdynamic, for the shim to find the stand-ins in it
+# export test-shim's mock symbols so the preloaded shim calls them instead of libc
 test-shim: test-shim.c
 	$(CC) $(CFLAGS) $(LDFLAGS) -rdynamic -o $@ $<
 
