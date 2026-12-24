@@ -2,6 +2,10 @@
 tests/spread/tmp/
 .spread-reuse.*.yaml
 
+# make in files/pebble-shim
+pebble-shim.so
+test-shim
+
 # rockcraft --destructive-mode
 parts/
 stage/
