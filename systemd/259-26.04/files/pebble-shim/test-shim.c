@@ -231,6 +231,8 @@ static void is_left_alone(void) {
     check(received(SIGTERM) == SIGTERM);
 }
 
+enum { TIMEOUT_S = 10 };
+
 #define CASE(program, arg, fn, code) {program, arg, #fn, fn, code}
 static const struct {
     char *program, *arg, *name;
@@ -260,9 +262,32 @@ static const struct {
     CASE("systemd-executor", "--deserialize=27", is_left_alone, 0),
 };
 
-int main(void) {
+static int run(size_t i) {
+    int status;
+    char env[32], why[64] = "";
+    pid_t pid = fork();
+    if (pid == 0) {
+        snprintf(env, sizeof(env), "TEST_SHIM_CASE=%zu", i);
+        alarm(TIMEOUT_S); /* stays armed across execve */
+        execve("/proc/self/exe", (char *[]){cases[i].program, cases[i].arg, NULL},
+               (char *[]){"LD_PRELOAD=./pebble-shim.so", env, NULL});
+        _exit(127);
+    }
+    check(waitpid(pid, &status, 0) == pid);
+    int ok = WIFEXITED(status) && WEXITSTATUS(status) == cases[i].code;
+    if (WIFSIGNALED(status))
+        snprintf(why, sizeof(why), " (killed by signal %d%s)", WTERMSIG(status),
+                 WTERMSIG(status) == SIGALRM ? ", timed out" : "");
+    else if (!ok)
+        snprintf(why, sizeof(why), " (exit %d, want %d)", WEXITSTATUS(status), cases[i].code);
+    printf("%-4s %s %s%s\n", ok ? "ok" : "FAIL", cases[i].program, cases[i].name, why);
+    return ok;
+}
+
+/* usage: test-shim [-l | case_name] */
+int main(int argc, char **argv) {
     const char *nr = getenv("TEST_SHIM_CASE");
-    int failed = 0;
+    int found = 0, failed = 0;
 
     if (nr) {
         /* guard against missing -rdynamic, or the shim would wipe the real /run */
@@ -270,20 +295,19 @@ int main(void) {
         cases[atoi(nr)].fn();
         return 0;
     }
+    const char *only = argc > 1 ? argv[1] : NULL;
+    int list = only && !strcmp(only, "-l");
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
-        int status;
-        char env[32];
-        pid_t pid = fork();
-        if (pid == 0) {
-            snprintf(env, sizeof(env), "TEST_SHIM_CASE=%zu", i);
-            execve("/proc/self/exe", (char *[]){cases[i].program, cases[i].arg, NULL},
-                   (char *[]){"LD_PRELOAD=./pebble-shim.so", env, NULL});
-            _exit(127);
+        if (list) {
+            printf("%s %s\n", cases[i].program, cases[i].name);
+        } else if (!only || !strcmp(only, cases[i].name)) {
+            found = 1;
+            failed += !run(i);
         }
-        check(waitpid(pid, &status, 0) == pid);
-        int ok = WIFEXITED(status) && WEXITSTATUS(status) == cases[i].code;
-        printf("%-4s %s %s\n", ok ? "ok" : "FAIL", cases[i].program, cases[i].name);
-        failed += !ok;
+    }
+    if (!list && !found) {
+        fprintf(stderr, "no such case: %s (-l lists them)\n", only);
+        return 2;
     }
     return failed != 0;
 }
