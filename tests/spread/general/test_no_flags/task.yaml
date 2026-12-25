@@ -1,0 +1,2 @@
+summary: without its flags the container exits
+execute: bash -ex test_no_flags.sh
