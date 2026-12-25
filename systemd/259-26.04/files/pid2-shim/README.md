@@ -8,8 +8,6 @@ LD_PRELOAD=/usr/lib/systemd/pid2-shim.so tini -- /usr/lib/systemd/systemd
 
 the container still needs writable cgroups (see [runtime flags](../../../../README.md#runtime-flags)). pid 1 must forward SIGTERM to systemd and reap its own children.
 
-## what it changes
-
 the shim checks the program name and leaves everything except these three binaries alone. units aren't affected, since systemd starts them with a clean environment.
 
 - **`systemd`**
@@ -22,8 +20,6 @@ the shim checks the program name and leaves everything except these three binari
 - **`journalctl`** creates `/var/log/journal` before starting, since `--follow` misses it if it appears later (only needed by this rock's `journal` service)
 
 separately, `10-pid1.conf` lifts the task limit on `init.scope`, where systemd places pid 1.
-
-## what it relies on
 
 the shim overrides libc functions (`getpid`, `getppid`, `mount` and `signalfd`), so it depends on how systemd calls them. it's tested against systemd 259 on glibc. with another version, run the rock's spread tests too -- the unit tests here don't start systemd.
 
