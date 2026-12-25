@@ -3,7 +3,7 @@
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-E95420?logo=ubuntu&logoColor=white)](https://ubuntu.com/)
 [![rocks](https://img.shields.io/badge/%F0%9F%AA%A8-rocks-E95420)](https://documentation.ubuntu.com/rockcraft/)
 
-bare-base [rock](https://documentation.ubuntu.com/rockcraft/) with pebble as pid 1 and a real systemd under it. it has journald and dbus. it can be used for running or testing packaged units in a container. if your app is happy under pebble alone, use pebble.
+bare-base [rock](https://documentation.ubuntu.com/rockcraft/) with pebble as pid 1 and a real [systemd](https://github.com/systemd/systemd) under it. it has journald and dbus. it can be used for running or testing packaged units in a container. if your app is happy under pebble alone, use pebble.
 
 to add a unit, copy it in and enable it:
 
