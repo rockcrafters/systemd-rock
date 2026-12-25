@@ -1,6 +1,6 @@
 # pid2-shim
 
-an `LD_PRELOAD` library that lets systemd run in system mode without being pid 1 -- useful in containers where something else has to be the entrypoint. this rock uses pebble, but the shim works under other supervisors too, like [tini](https://github.com/krallin/tini) (used by `docker run --init`):
+an `LD_PRELOAD` library that lets systemd run in system mode without being pid 1. this rock uses pebble, but the shim works under other supervisors too, like e.g. [tini](https://github.com/krallin/tini):
 
 ```
 LD_PRELOAD=/usr/lib/systemd/pid2-shim.so tini -- /usr/lib/systemd/systemd
@@ -21,7 +21,7 @@ the shim checks the program name and leaves everything except these three binari
 
 separately, `10-pid1.conf` lifts the task limit on `init.scope`, where systemd places pid 1.
 
-the shim overrides libc functions (`getpid`, `getppid`, `mount` and `signalfd`), so it depends on how systemd calls them. it's tested against systemd 259 on glibc. with another version, run the rock's spread tests too -- the unit tests here don't start systemd.
+the shim overrides libc functions (`getpid`, `getppid`, `mount` and `signalfd`), so it depends on how systemd calls them. it's tested against systemd 259 on glibc.
 
 ## developing
 
