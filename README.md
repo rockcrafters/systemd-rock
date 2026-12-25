@@ -61,7 +61,7 @@ rootless runtimes use a user namespace by default, so unit sandboxing is safe th
 
 ## how it works
 
-pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so pebble preloads [`pebble-shim.c`](systemd/259-26.04/files/pebble-shim/pebble-shim.c) into systemd so it sees itself as pid 1. apart from that systemd is a normal child of pebble, and units systemd starts don't get the shim:
+pebble has to be pid 1 of the container, and systemd refuses to run in system mode unless it is pid 1. so pebble preloads [`pid2-shim.c`](systemd/259-26.04/files/pid2-shim/pid2-shim.c) into systemd so it sees itself as pid 1. apart from that systemd is a normal child of pebble, and units systemd starts don't get the shim:
 
 ```
 pebble (pid 1)

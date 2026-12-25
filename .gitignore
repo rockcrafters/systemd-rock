@@ -2,8 +2,8 @@
 tests/spread/tmp/
 .spread-reuse.*.yaml
 
-# make in files/pebble-shim
-pebble-shim.so
+# make in files/pid2-shim
+pid2-shim.so
 test-shim
 
 # rockcraft --destructive-mode

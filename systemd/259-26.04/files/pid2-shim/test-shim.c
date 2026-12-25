@@ -270,7 +270,7 @@ static int run(size_t i) {
         snprintf(env, sizeof(env), "TEST_SHIM_CASE=%zu", i);
         alarm(TIMEOUT_S); /* stays armed across execve */
         execve("/proc/self/exe", (char *[]){cases[i].program, cases[i].arg, NULL},
-               (char *[]){"LD_PRELOAD=./pebble-shim.so", env, NULL});
+               (char *[]){"LD_PRELOAD=./pid2-shim.so", env, NULL});
         _exit(127);
     }
     check(waitpid(pid, &status, 0) == pid);

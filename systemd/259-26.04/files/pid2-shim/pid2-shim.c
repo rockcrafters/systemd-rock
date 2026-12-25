@@ -1,5 +1,6 @@
-/* loaded via LD_PRELOAD into the processes pebble starts, so systemd can run
- * under pebble without a wrapper script. behaviour depends on argv[0]:
+/* lets systemd run as a child of pid 1 (pebble in this rock) instead of being
+ * pid 1 itself. its real pid can be any, not just 2. loaded via LD_PRELOAD,
+ * and behaviour depends on argv[0]:
  *
  *   systemd            sees itself as pid 1, becomes subreaper, remounts
  *                      cgroups rw, tolerates an unmountable /run, halts on SIGTERM
@@ -64,8 +65,8 @@ static void start_systemd(char **argv) {
     systemd_pid = syscall(SYS_getpid);
     reexec = arg_after(argv, "--deserialize") != NULL;
 
-    /* adopt orphaned descendants (otherwise reparented to pebble at pid 1),
-     * since systemd has to see its daemons exit */
+    /* adopt orphaned descendants (otherwise reparented to pid 1), since systemd
+     * has to see its daemons exit */
     prctl(PR_SET_CHILD_SUBREAPER, 1);
 
     /* docker mounts cgroups read-only unless writable-cgroups=true is set.
@@ -90,7 +91,7 @@ static void start_journalctl(void) {
 
 /* -- libc overrides: pid spoofing -- */
 
-/* systemd only enters system mode as pid 1, which is pebble here */
+/* systemd only enters system mode as pid 1, which it is not here */
 pid_t getpid(void) {
     return in_systemd() ? 1 : syscall(SYS_getpid);
 }
@@ -143,9 +144,9 @@ static void halt(int sig) {
         kill(systemd_pid, SYSTEMD_HALT_SIG);
 }
 
-/* pebble stops services with SIGTERM, which triggers re-exec in systemd.
- * remove SIGTERM from the signalfd mask and unblock it so halt() intercepts
- * SIGTERM and forwards SYSTEMD_HALT_SIG back into signalfd */
+/* supervisors like pebble stop their children with SIGTERM, which triggers
+ * re-exec in systemd. remove SIGTERM from the signalfd mask and unblock it so
+ * halt() intercepts SIGTERM and forwards SYSTEMD_HALT_SIG back into signalfd */
 int signalfd(int fd, const sigset_t *mask, int flags) {
     sigset_t rest = *mask;
 
