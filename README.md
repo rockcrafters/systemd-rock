@@ -2,6 +2,7 @@
 
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-E95420?logo=ubuntu&logoColor=white)](https://ubuntu.com/)
 [![rocks](https://img.shields.io/badge/%F0%9F%AA%A8-rocks-E95420)](https://documentation.ubuntu.com/rockcraft/)
+[![ghcr](https://img.shields.io/badge/ghcr-systemd-blue?logo=docker)](https://github.com/rockcrafters/systemd-rock/pkgs/container/systemd-rock%2Fsystemd)
 
 bare-base [rock](https://documentation.ubuntu.com/rockcraft/) with pebble as pid 1 and a real [systemd](https://github.com/systemd/systemd) under it. it has journald and dbus. it can be used for running or testing packaged units in a container. if your app is happy under pebble alone, use pebble.
 
